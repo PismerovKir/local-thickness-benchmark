@@ -1,0 +1,21 @@
+# Python 3.12; versions used for the results in the paper
+numpy==2.5.3
+scipy==1.18.1
+matplotlib==3.11.2
+openpyxl==3.1.5
+pillow==12.3.0
+
+# ImageJ / Fiji from Python (Fiji itself is downloaded separately, see README)
+pyimagej==1.8.0
+scyjava==1.12.5
+
+# local thickness implementations
+localthickness==0.1.3                                   # Dahl & Dahl
+porespy==3.1.1
+ormir-xct==1.1.0
+ltedt @ git+https://github.com/Skielex/ltedt.git@49b9653  # not on PyPI
+
+# needed by the colleague's code (optional, not in the repository)
+edt==3.0.0
+fastremap==1.21.0
+numba==0.68.0

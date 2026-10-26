@@ -1,0 +1,42 @@
+# environment, editor, caches
+.venv/
+.vscode/
+__pycache__/
+*.pyc
+
+# downloaded tools (Fiji with its JDK)
+tools/
+
+# data: supervisor's sandstone, archives received by mail
+data/
+im.zip
+*.7z
+
+# benchmark outputs (volumes, results, logs) and result folders sent by mail
+bench/out/
+results_*/
+
+# papers and their translations (copyrighted)
+*.pdf
+translation_src/
+implementations/*/docs/
+
+# third-party code: clones, builds, binaries
+implementations/*/repo/
+implementations/pi2/deps/
+implementations/pi2/*.log
+implementations/fast_thickmap_imagej/*.jar
+implementations/nguyen_bruteforce/code/
+implementations/nguyen_bruteforce/cli/lt_cli
+
+# colleague's code: no license, not ours to publish
+implementations/colleague_lt/src/
+
+# cache tables written by pi2 / Fast Thickmap into the working directory
+danielsson_table_*
+
+# personal notes, old reports and per-implementation notes (kept locally)
+notes/
+
+# separate study (AI-generated code), not part of the benchmark yet
+ai_study/
