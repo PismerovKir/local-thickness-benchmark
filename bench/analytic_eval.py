@@ -112,6 +112,7 @@ def main():
     p.add_argument("--skip", nargs="*", default=[])
     p.add_argument("--shapes", nargs="*")
     p.add_argument("--timeout", type=float, default=1200, help="per (method, shape), seconds")
+    p.add_argument("--out", help="output folder (default: bench/out/analytic_n<N>[_noise<p>])")
     from procguard import total_ram_gb, run_guarded
     p.add_argument("--mem-limit-gb", type=float, default=round(0.5 * total_ram_gb(), 1))
     p.add_argument("--worker", nargs=3, metavar=("METHOD", "SHAPE", "OUT"), help=argparse.SUPPRESS)
@@ -131,7 +132,7 @@ def main():
     import methods
     names = methods.selected(a.ij, a.only, a.skip)
 
-    out = out_folder(a.n, a.noise)
+    out = os.path.abspath(a.out) if a.out else out_folder(a.n, a.noise)
     tmp = os.path.join(out, "lt")
     os.makedirs(tmp, exist_ok=True)
     runs_path = os.path.join(out, "runs.csv")
@@ -184,7 +185,8 @@ def main():
     # order: as in methods.METHODS, scaled variants after their method
     order = list(methods.METHODS)
     names = sorted({m for m, _ in runs} | set(names), key=lambda m: (
-        order.index(methods._split(m)[0]) if methods.is_on(m) else len(order), -(methods._split(m)[1] or 1)))
+        order.index(methods._split(m)[0]) if methods.is_on(m) else len(order), -(methods._split(m)[1] or 1),
+        methods._split(m)[2], methods._split(m)[3]))
     names = [m for m in names if methods.is_on(m)]
     rows, boundary = [], []
     for sname, (B, T_true, info) in suite.items():

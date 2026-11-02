@@ -45,7 +45,7 @@ packages (Avizo/Amira, Dragonfly, VGSTUDIO MAX, CTAn, Scanco IPL, GeoDict, Simpl
 ## Layout
 
 ```
-run.py               one entry point: check, accuracy, speed
+run.py               one entry point: check, accuracy, speed, content
 bench/
   methods.py         list of methods (switch one off by commenting out its line), paths to tools, wrappers
   ij_methods.py      wrappers for ImageJ/Fiji plugins (via pyimagej)
@@ -57,6 +57,11 @@ bench/
   plot_scaling.py    figures from results.csv
   prepare_volume.py  stack of slices -> volumes of several sizes for scaling.py
   procguard.py       memory watchdog used by analytic_eval.py and scaling.py
+  content.py         run time vs object volume, thickness and image size (run.py content)
+  cleanup.py         ImageJ's surface cleanup in numba, in memory and block-wise on a file
+  verify_cleanup.py  checks cleanup.py against Fiji's own cleanup class, voxel by voxel
+  rescale.py         downscale / upscale used by the "@factor" method variants
+  pi2_blocks.py      pi2 block-wise (out-of-core) and our block-wise pi2 + cleanup
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
 tools/               Fiji (not in the repository)
@@ -127,6 +132,10 @@ Options for every command: `--only <names>` runs just these methods, `--skip <na
 Each command runs one or more scripts from `bench/` and prints them (`>> bench/...`); the scripts
 have more options, e.g. `--mem-limit-gb` for the watchdog or `--timeout` per run.
 
+To keep a trial separate from the standard accuracy results, pass an explicit output folder to the
+underlying scripts, e.g. `bench/analytic_eval.py --out bench/out/my_trial` followed by
+`bench/analytic_plots.py --out bench/out/my_trial`.
+
 What comes out:
 
 - `accuracy`: `metrics.csv` and `metrics.xlsx` (mean / max / signed error for all, interior and surface
@@ -149,6 +158,24 @@ kept), and every method is timed on every size. A size is skipped for a method w
 took longer than 2 minutes or when the predicted memory exceeds the limit. Results go to
 `bench/out/scaling_<folder name>/` (`--name` to choose another name).
 
+## Volumes larger than RAM: pi2 block-wise
+
+pi2 can process an image block by block, keeping intermediate images on disk (`distribute('LOCAL')`,
+separable algorithm only). `bench/pi2_blocks.py` measures this on prepared volumes, and with
+`--cleanup --minus-one` runs our out-of-core pipeline: pi2 block-wise, then the surface cleanup slab
+by slab on the result file (`cleanup.surface_cleanup_file`, identical to the in-memory cleanup), then
+`-1`. The result equals `pi2_separable+clean-1`.
+
+```bash
+.venv/bin/python bench/pi2_blocks.py --sizes 500 1000 --budgets-mb 4000          # pi2 alone
+.venv/bin/python bench/pi2_blocks.py --cleanup --minus-one --budgets-mb 4000 8000   # our pipeline
+```
+
+`--budgets-mb` is pi2's memory budget (not a hard cap). Reported per run: time of pi2 and of the
+cleanup, peak RAM of the whole process tree, peak size of the temporary files (about 7.5× the input
+in 32-bit voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (made by
+`run.py speed --data <slices> --name sandstone`); results: `bench/out/pi2_blocks/`.
+
 ## Adding or switching off a method
 
 All methods are listed at the top of `bench/methods.py`:
@@ -165,6 +192,17 @@ METHODS = {
 
 - **Switch off:** comment out the line (and write why above it). The method disappears from every
   command, table and figure. **Switch on:** uncomment it.
+- **Variants of any method** are chosen by suffixes on the method name (in `--only`, `--methods`);
+  they work for every method in `METHODS`, without touching its code:
+
+  | Suffix | Example | What it does |
+  |---|---|---|
+  | `+clean` | `pi2_hildebrand+clean` | ImageJ's surface cleanup after the method (`bench/cleanup.py`): every surface voxel gets the mean of its non-surface neighbours; then the object mask. Matches Fiji's cleanup class exactly (`bench/verify_cleanup.py`). Fiji's own method already includes it |
+  | `-1` | `pi2_hildebrand+clean-1` | thickness 1 voxel smaller (balls end at the voxel boundary, as in the colleague's code); gives 1 for structures one voxel thick |
+  | `@k` | `pi2_hildebrand@0.5` | Dahl & Dahl's downscaling: the image is downscaled by `k` (block majority), the method runs on the small image, the result is scaled back (trilinear, normalised by the object mask, `bench/rescale.py`). `k` must be 1/integer (0.5, 0.25, …). Faster and lighter, but the error grows about as 1/k and structures thinner than ~1/k voxels can get 0 |
+
+  Suffixes combine in this order: `pi2_hildebrand+clean-1@0.5`. The reported time is the method's own
+  time plus the cleanup / resampling.
 - **Add:** write a function that takes a binary numpy array `B` (z, y, x; `True` = object) and returns
   `(thickness, seconds)` — the local thickness as a **diameter in voxels** (`float32`, 0 outside the
   object) and the time of the computation itself (without loading or conversion). Then add one line

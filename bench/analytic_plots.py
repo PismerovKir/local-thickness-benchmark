@@ -33,12 +33,14 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--n", type=int, default=64)
     p.add_argument("--noise", type=float, default=0.0, help="the same value as in analytic_eval.py")
+    p.add_argument("--out", help="folder written by analytic_eval.py")
     a = p.parse_args()
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    d = os.path.join(HERE, "out", f"analytic_n{a.n}" + (f"_noise{a.noise:g}" if a.noise > 0 else ""))
+    d = os.path.abspath(a.out) if a.out else os.path.join(
+        HERE, "out", f"analytic_n{a.n}" + (f"_noise{a.noise:g}" if a.noise > 0 else ""))
     allrows = list(csv.DictReader(open(os.path.join(d, "metrics.csv"))))
     rows = [r for r in allrows if r.get("status", "ok") == "ok"]
     failed = {(r["method"], r["shape"]): r["status"] for r in allrows if r.get("status", "ok") != "ok"}
