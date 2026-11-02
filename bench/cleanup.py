@@ -74,19 +74,28 @@ def surface_cleanup_file(path, shape, slab=64, minus_one=False):
     neighbours. Only surface voxels change and only non-surface voxels are read, so the slabs can be
     cleaned one after another in place - the result is identical to surface_cleanup().
     minus_one: also subtract 1 from every nonzero voxel (the colleague's convention).
-    Memory: about (slab + 4) slices.
+    Memory: about (slab + 4) slices. Plain reads and writes, not np.memmap: mapped pages of the whole
+    file would stay in the process memory.
     """
-    T = np.memmap(path, dtype=np.float32, mode="r+", shape=tuple(shape))
-    nz = T.shape[0]
-    for z0 in range(0, nz, slab):
-        z1 = min(z0 + slab, nz)
-        a, b = max(z0 - 2, 0), min(z1 + 2, nz)
-        chunk = np.array(T[a:b])
-        _clean(chunk, _surface(np.ascontiguousarray(chunk != 0)))
-        T[z0:z1] = chunk[z0 - a:z1 - a]
-    if minus_one:              # a second pass: the cleanup above must read unshifted neighbours
+    nz = shape[0]
+    plane = shape[1] * shape[2]
+
+    def read(f, a, b):
+        f.seek(a * plane * 4)
+        return np.fromfile(f, np.float32, (b - a) * plane).reshape((b - a,) + tuple(shape[1:]))
+
+    def write(f, z, part):
+        f.seek(z * plane * 4)
+        np.ascontiguousarray(part, dtype=np.float32).tofile(f)
+
+    with open(path, "r+b") as f:
         for z0 in range(0, nz, slab):
-            part = np.array(T[z0:z0 + slab])
-            T[z0:z0 + slab] = np.where(part > 0, part - 1, 0)
-    T.flush()
-    del T
+            z1 = min(z0 + slab, nz)
+            a, b = max(z0 - 2, 0), min(z1 + 2, nz)
+            chunk = read(f, a, b)
+            _clean(chunk, _surface(np.ascontiguousarray(chunk != 0)))
+            write(f, z0, chunk[z0 - a:z1 - a])
+        if minus_one:          # a second pass: the cleanup above must read unshifted neighbours
+            for z0 in range(0, nz, slab):
+                part = read(f, z0, min(z0 + slab, nz))
+                write(f, z0, np.where(part > 0, part - 1, 0))

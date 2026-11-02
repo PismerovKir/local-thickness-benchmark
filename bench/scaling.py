@@ -9,7 +9,9 @@ Every (method, size) runs in a fresh subprocess:
   1. build the volume (not timed),
   2. warm-up call on a 32^3 volume (numba / Java JIT compilation, not timed),
   3. --repeats timed calls; we keep min and median.
-The subprocess also reports its peak memory (ru_maxrss) as a first rough number.
+Memory (rss_peak_sampled_mb): RSS sampled while the method computes - the same window as the time,
+so our numpy <-> tool conversions are not counted. ru_maxrss of the whole process is kept as
+rss_peak_mb (a rough upper bound).
 
 If a method gets too slow, larger sizes are skipped for it: either the measured
 median exceeded --max-time, or the time predicted from the last two sizes would.
@@ -120,9 +122,10 @@ def worker(method, n, mode, repeats, seed, use_ij, volume_file=None, warm_file=N
     sampled = [rss_before]
     sampling = threading.Event()
 
-    def sampler():                      # current RSS every 5 ms, during the timed calls only
+    def sampler():                      # current RSS every 5 ms, only while the method computes (as the time)
         while not sampling.wait(0.005):
-            sampled[0] = max(sampled[0], current_rss_mb())
+            if pm.COMPUTING.is_set():
+                sampled[0] = max(sampled[0], current_rss_mb())
     threading.Thread(target=sampler, daemon=True).start()
     times, out = [], None
     for k in range(repeats):
@@ -134,6 +137,7 @@ def worker(method, n, mode, repeats, seed, use_ij, volume_file=None, warm_file=N
                 log(f"    ... still running {method} {n}^3, repeat {k + 1} "
                     f"({time.perf_counter() - start:.0f}s)")
         threading.Thread(target=beat, daemon=True).start()
+        out = None                      # the previous output must not count in this call's memory
         try:
             out, t = fn(B)
         finally:

@@ -5,8 +5,10 @@ budget (maxmemory), processes them one by one and keeps the intermediate images 
 (./tmp_images in the working folder). Only the separable algorithm supports it.
 
 For every size and memory budget this measures: run time of tmap (input already on disk as .raw,
-writing it is not timed), peak RAM of the whole process tree (memory watchdog), peak disk space of
-the temporary files, and the number of jobs pi2 submitted. Each run is a separate process.
+writing it is not timed), peak memory of the whole process tree sampled every 0.1 s - private
+(anonymous pages: what the processes really hold) and total (+ pages of the temporary files pi2
+maps from disk; the system can drop those) - peak disk space of the temporary files, and the number
+of jobs pi2 submitted. Each run is a separate process.
 
 With --cleanup it is our out-of-core solution: pi2 block-wise, then ImageJ's surface cleanup slab by
 slab on the result file (cleanup.surface_cleanup_file), optionally with the colleague's -1
@@ -16,8 +18,8 @@ Examples:
     .venv/bin/python bench/pi2_blocks.py                                   # sandstone 500, 667, 1000
     .venv/bin/python bench/pi2_blocks.py --sizes 500 --budgets-mb 1000 4000
     .venv/bin/python bench/pi2_blocks.py --cleanup --minus-one --budgets-mb 4000
-Output: bench/out/pi2_blocks/results.csv (results_cleanup.csv with --cleanup); temporary files go to
-bench/out/pi2_blocks/work and are removed after each run.
+Output: bench/out/pi2_blocks/results.csv (results_cleanup.csv with --cleanup), or --out; temporary
+files go to <out>/work and are removed after each run.
 """
 import argparse
 import csv
@@ -33,27 +35,58 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.path.join(HERE, "out", "pi2_blocks")
-FIELDS = ["n", "budget_mb", "status", "t_tmap_s", "t_cleanup_s", "jobs", "peak_ram_gb", "peak_disk_gb",
-          "input_disk_gb", "wall_s"]
+FIELDS = ["n", "budget_mb", "status", "t_tmap_s", "t_cleanup_s", "jobs", "peak_private_gb", "peak_ram_gb",
+          "peak_disk_gb", "input_disk_gb", "wall_s"]
 
 
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def group_memory_gb(pgid):
+    """(private, total) resident memory of a process group: anonymous pages; + file pages."""
+    private = total = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            if os.getpgid(int(pid)) != pgid:
+                continue
+            with open(f"/proc/{pid}/status") as f:
+                for line in f:
+                    if line.startswith(("RssAnon:", "RssShmem:", "RssFile:")):
+                        kb = int(line.split()[1])
+                        total += kb
+                        private += 0 if line.startswith("RssFile:") else kb
+        except OSError:
+            continue
+    return private / 2**20, total / 2**20
+
+
 def worker(volume, budget_mb, work, cleanup=False, minus=False):
     """In its own process: write the input .raw, run distributed tmap, print RESULT."""
     import numpy as np
+    peak = [0.0, 0.0]
+    done = threading.Event()
+
+    def sample():                                       # this process and pi2's jobs (same group)
+        while not done.wait(0.1):
+            peak[:] = [max(a, b) for a, b in zip(peak, group_memory_gb(os.getpgid(0)))]
+    threading.Thread(target=sample, daemon=True).start()
     import methods
     sys.path.insert(0, methods.PI2_DIR)
     from pi2py2 import Pi2, Distributor, ImageDataType
     os.makedirs(work, exist_ok=True)
     os.chdir(work)                                      # pi2 puts ./tmp_images here
-    B = np.load(volume)
-    n = B.shape[0]
-    raw = os.path.join(work, f"input_{n}x{n}x{n}.raw")
-    B.astype(np.uint32).tofile(raw)                     # tmap needs uint32 (it is reused for the distance map)
-    del B
+    with open(volume, "rb") as src:                     # .npy -> uint32 .raw slab by slab: no full-size copy
+        major, _ = np.lib.format.read_magic(src)        # in our process, which would count as pi2's memory
+        read_header = np.lib.format.read_array_header_1_0 if major == 1 else np.lib.format.read_array_header_2_0
+        shape, _, dtype = read_header(src)
+        n = shape[0]
+        raw = os.path.join(work, f"input_{n}x{n}x{n}.raw")
+        with open(raw, "wb") as dst:                    # tmap needs uint32 (it is reused for the distance map)
+            for z in range(0, n, 64):
+                np.fromfile(src, dtype, min(64, n - z) * n * n).astype(np.uint32).tofile(dst)
     pi = Pi2(methods.PI2_DIR)
     pi.distribute(Distributor.LOCAL)
     pi.maxmemory(budget_mb)
@@ -71,6 +104,8 @@ def worker(volume, budget_mb, work, cleanup=False, minus=False):
         t0 = time.perf_counter()
         surface_cleanup_file(result, (n, n, n), minus_one=minus)
         res["t_cleanup_s"] = round(time.perf_counter() - t0, 2)
+    done.set()
+    res["peak_private_gb"], res["peak_ram_gb"] = round(peak[0], 2), round(peak[1], 2)
     print("RESULT " + json.dumps(res), flush=True)
 
 
@@ -87,7 +122,7 @@ def disk_usage_gb(folder):
 
 def run_one(volume, budget_mb, a):
     from procguard import run_guarded
-    work = os.path.join(OUT, "work")
+    work = os.path.join(a.out, "work")
     shutil.rmtree(work, ignore_errors=True)
     state = {"jobs": 0, "result": None, "tail": [], "disk": 0.0, "input": 0.0}
 
@@ -118,9 +153,10 @@ def run_one(volume, budget_mb, a):
         status = "error"
         for l in state["tail"]:
             print("      " + l, flush=True)
-    return dict(status=status, t_tmap_s=(state["result"] or {}).get("t_tmap_s", ""),
-                t_cleanup_s=(state["result"] or {}).get("t_cleanup_s", ""), jobs=state["jobs"],
-                peak_ram_gb=round(peak, 2), peak_disk_gb=round(state["disk"], 2),
+    res = state["result"] or {}
+    return dict(status=status, t_tmap_s=res.get("t_tmap_s", ""), t_cleanup_s=res.get("t_cleanup_s", ""),
+                jobs=state["jobs"], peak_private_gb=res.get("peak_private_gb", ""),
+                peak_ram_gb=res.get("peak_ram_gb", round(peak, 2)), peak_disk_gb=round(state["disk"], 2),
                 input_disk_gb=round(state["input"], 2), wall_s=round(wall, 1))
 
 
@@ -133,6 +169,7 @@ def main():
                    help="pi2 maxmemory values (MB) to try")
     p.add_argument("--cleanup", action="store_true", help="surface cleanup slab by slab after pi2 (our solution)")
     p.add_argument("--minus-one", action="store_true", help="with --cleanup: the colleague's -1 convention")
+    p.add_argument("--out", default=OUT, help="output folder (default bench/out/pi2_blocks)")
     p.add_argument("--timeout", type=float, default=3600)
     p.add_argument("--mem-limit-gb", type=float, default=round(0.85 * available_ram_gb(), 1))
     p.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
@@ -142,15 +179,16 @@ def main():
         sys.stdout.flush()
         os._exit(0)
 
-    os.makedirs(OUT, exist_ok=True)
-    csv_path = os.path.join(OUT, "results_cleanup.csv" if a.cleanup else "results.csv")
+    a.out = os.path.abspath(a.out)                      # the worker changes its folder
+    os.makedirs(a.out, exist_ok=True)
+    csv_path = os.path.join(a.out, "results_cleanup.csv" if a.cleanup else "results.csv")
     log(f"sizes {a.sizes}, budgets {a.budgets_mb} MB, RAM limit {a.mem_limit_gb} GB -> {csv_path}")
     for n in a.sizes:
         for b in a.budgets_mb:
             log(f"{n}^3, maxmemory {b} MB")
             row = dict(n=n, budget_mb=b, **run_one(os.path.join(a.volumes_dir, f"vol_{n}.npy"), b, a))
             log(f"    {row['status']}: tmap {row['t_tmap_s']} s, cleanup {row['t_cleanup_s']} s, {row['jobs']} jobs, "
-                f"peak RAM {row['peak_ram_gb']} GB, "
+                f"peak RAM {row['peak_private_gb']} GB private, {row['peak_ram_gb']} GB with mapped files, "
                 f"peak temp disk {row['peak_disk_gb']} GB")
             new = not os.path.exists(csv_path)
             with open(csv_path, "a", newline="") as f:

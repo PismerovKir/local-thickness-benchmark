@@ -141,7 +141,8 @@ What comes out:
 - `accuracy`: `metrics.csv` and `metrics.xlsx` (mean / max / signed error for all, interior and surface
   voxels), heatmaps `summary_mae.png`, `summary_bias.png`, error maps per shape, LT profiles.
 - `speed`: `results.csv`, `scaling.png` (time, log-log), `memory.png` (peak RAM), `slopes.csv`
-  (exponent k in t ~ n^k).
+  (exponent k in t ~ n^k). Time and memory cover the same window: the method's own computation,
+  without our numpy <-> tool conversions (`methods._timed`).
 
 ## Your own data
 
@@ -171,10 +172,12 @@ by slab on the result file (`cleanup.surface_cleanup_file`, identical to the in-
 .venv/bin/python bench/pi2_blocks.py --cleanup --minus-one --budgets-mb 4000 8000   # our pipeline
 ```
 
-`--budgets-mb` is pi2's memory budget (not a hard cap). Reported per run: time of pi2 and of the
-cleanup, peak RAM of the whole process tree, peak size of the temporary files (about 7.5× the input
-in 32-bit voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (made by
-`run.py speed --data <slices> --name sandstone`); results: `bench/out/pi2_blocks/`.
+`--budgets-mb` is pi2's memory budget: pi2 picks the block size so that its estimate of one job's
+memory fits, nothing is enforced while it runs (in our runs it always fitted). Reported per run: time
+of pi2 and of the cleanup, peak RAM of the whole process tree (own memory, and with the pages of the
+temporary files pi2 maps from disk), peak size of the temporary files (about 7.5× the input in 32-bit
+voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (made by
+`run.py speed --data <slices> --name sandstone`); results: `bench/out/pi2_blocks/` (`--out` to change).
 
 ## Adding or switching off a method
 

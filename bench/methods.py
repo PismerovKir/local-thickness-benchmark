@@ -4,12 +4,14 @@ Every wrapper takes a binary 3D numpy array (z, y, x) and returns
 local thickness as DIAMETER in voxels (float32), so results are directly
 comparable. Radius-based implementations are multiplied by 2 here.
 
-Timing covers only the computation itself (no file I/O, no JVM start-up).
+Timing covers only the computation itself (no file I/O, no JVM start-up, no numpy <-> tool
+conversion). The benchmarks measure memory over the same window: COMPUTING is set during it.
 """
 import glob
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from functools import partial
 
@@ -145,10 +147,18 @@ NGUYEN_CLI = os.path.join(IMPL, "nguyen_bruteforce", "cli", "lt_cli")           
 COLLEAGUE_DIR = os.path.join(IMPL, "colleague_lt", "src", "lt")                        # folder with lt/
 
 
+COMPUTING = threading.Event()   # set while a method computes (the timed part); scaling.py samples memory then
+
+
 def _timed(fn, *args, **kwargs):
+    COMPUTING.set()
     t0 = time.perf_counter()
-    out = fn(*args, **kwargs)
-    return out, time.perf_counter() - t0
+    try:
+        out = fn(*args, **kwargs)
+    finally:
+        t = time.perf_counter() - t0
+        COMPUTING.clear()
+    return out, t
 
 
 def cleaned(fn):
@@ -157,21 +167,26 @@ def cleaned(fn):
     + cleanup + mask."""
     def run(B):
         from cleanup import surface_cleanup
+        def clean_and_mask(T):
+            T = surface_cleanup(T)
+            np.multiply(T, B, out=T)                # in place: no full-size copy
+            return T
         T, t = fn(B)
-        t0 = time.perf_counter()
-        T = surface_cleanup(T)
-        T = np.where(B, T, 0).astype(np.float32, copy=False)
-        return T, t + time.perf_counter() - t0
+        T, t_clean = _timed(clean_and_mask, T)
+        return T, t + t_clean
     return run
 
 
 def minus_one(fn):
     """The colleague's convention: thickness 1 voxel smaller (balls end at the voxel boundary)."""
     def run(B):
+        def subtract(T):
+            T = np.ascontiguousarray(T, dtype=np.float32)
+            np.subtract(T, 1, out=T, where=T > 0)   # in place: no full-size copy
+            return T
         T, t = fn(B)
-        t0 = time.perf_counter()
-        T = np.where(T > 0, T - 1, 0).astype(np.float32, copy=False)
-        return T, t + time.perf_counter() - t0
+        T, t_minus = _timed(subtract, T)
+        return T, t + t_minus
     return run
 
 
@@ -186,14 +201,11 @@ def scaled(fn, B, factor):
     k = round(1 / factor)
     if abs(k * factor - 1) > 1e-9:
         raise ValueError(f"scaling factor must be 1/integer, got {factor}")
-    t0 = time.perf_counter()
-    small = rescale.downscale(B, k)
-    t_down = time.perf_counter() - t0
+    small, t_down = _timed(rescale.downscale, B, k)
     T, t_method = fn(small)
-    t0 = time.perf_counter()
     out = np.empty(B.shape, np.float32)
-    rescale.upscale_into(np.asarray(T, np.float32) * k, small, B, k, out)
-    return out, t_down + t_method + time.perf_counter() - t0
+    _, t_up = _timed(lambda: rescale.upscale_into(np.asarray(T, np.float32) * k, small, B, k, out))
+    return out, t_down + t_method + t_up
 
 
 # --- Dahl & Dahl, localthickness (radius) -----------------------------------
@@ -249,8 +261,8 @@ def nguyen(B):
         fin, fout = os.path.join(d, "in.raw"), os.path.join(d, "out.raw")
         np.ascontiguousarray(B, dtype=np.uint8).tofile(fin)
         z, y, x = B.shape
-        res = subprocess.run([NGUYEN_CLI, fin, str(z), str(y), str(x), fout],
-                             capture_output=True, text=True, check=True)
+        res, _ = _timed(subprocess.run, [NGUYEN_CLI, fin, str(z), str(y), str(x), fout],
+                        capture_output=True, text=True, check=True)
         times = dict(l.split() for l in res.stdout.splitlines() if l.startswith("TIME_"))
         out = np.fromfile(fout, dtype=np.float32).reshape(B.shape)
     return out, float(times["TIME_DM"]) + float(times["TIME_LT"])
@@ -274,7 +286,7 @@ def pi2_tmap(B, save_memory=False, round_dist=False):
     geom.from_numpy(np.ascontiguousarray(B, dtype=np.uint32))
     tmap = _pi.newimage(ImageDataType.FLOAT32)
     _, t = _timed(_pi.tmap, geom, tmap, 0, round_dist, save_memory)
-    return tmap.to_numpy().astype(np.float32), t
+    return tmap.to_numpy().astype(np.float32, copy=False), t
 
 
 # --- colleague's implementation (supervisor's colleague, 2026-10-16) -------------------
@@ -293,4 +305,4 @@ def colleague_lt(B, solid_faces=False):
     from lt.run import main as colleague_main
     inv = np.ascontiguousarray(~B.astype(bool))
     out, t = _timed(colleague_main, inv, solid_faces)
-    return out.astype(np.float32), t
+    return out.astype(np.float32, copy=False), t

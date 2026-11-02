@@ -73,9 +73,8 @@ def fiji_localthickness(B, mask=True):
     w.threshold = 128
     w.maskThicknessMap = mask
     w.calibratePixels = False
-    t0 = time.perf_counter()
-    res = w.processImage(imp)
-    t = time.perf_counter() - t0
+    from methods import _timed
+    res, t = _timed(w.processImage, imp)
     return _from_imp(res), t
 
 
@@ -88,11 +87,10 @@ def bonej_thickness(B):
         ds.axis(i).setUnit("pixel")
     # BoneJ uses the image name as the results-table row label (SharedTable.add NPEs on null).
     ds.setName("input")
-    t0 = time.perf_counter()
-    mod = ijx.command().run("org.bonej.wrapperPlugins.ThicknessWrapper", True,
-                            {"inputDataset": ds, "mapChoice": "Trabecular thickness",
-                             "showMaps": True, "maskArtefacts": True}).get()
-    t = time.perf_counter() - t0
+    from methods import _timed
+    mod, t = _timed(lambda: ijx.command().run("org.bonej.wrapperPlugins.ThicknessWrapper", True,
+                                              {"inputDataset": ds, "mapChoice": "Trabecular thickness",
+                                               "showMaps": True, "maskArtefacts": True}).get())
     if mod.isCanceled():
         raise RuntimeError(f"BoneJ cancelled: {mod.getCancelReason()}")
     jmap = mod.getOutput("trabecularMap")
@@ -129,13 +127,15 @@ def fast_thickmap(B, integer_radius=False):
     for _ in range(img.depth()):
         out.addSlice(FloatProcessor(img.width(), img.height()))
     out_img = Image(out)
-    with tempfile.TemporaryDirectory() as tmp:
-        t0 = time.perf_counter()
+    from methods import _timed
+
+    def compute(tmp):
         SDM.squaredDistanceMap(img, 0)
         Ridge.danielsson(img, out_img)
         if integer_radius:
             Round.roundSquaredRidge(out_img)
         Radius.thickmap2(out_img, img, tmp)
         Final.finalizeThickmap(img)
-        t = time.perf_counter() - t0
+    with tempfile.TemporaryDirectory() as tmp:
+        _, t = _timed(compute, tmp)
     return _from_imp(imp), t
