@@ -24,7 +24,9 @@ import ij_methods
 #     name: (label for figures, function B -> (diameter map, seconds))
 # To switch a method off, comment out its line. ImageJ/Fiji plugins run only with --ij.
 # Any method can also be run on a downscaled image (Dahl & Dahl's trick, see scaled()):
-# ask for "<name>@<factor>", e.g. --only pi2_separable@0.5
+# ask for "<name>@<factor>", e.g. --only pi2_separable@0.5; add ImageJ's cleanup before masking
+# (cleanup.py): "<name>+clean"; the colleague's "1 voxel smaller" convention: "-1";
+# combined e.g. pi2_hildebrand+clean-1@0.5
 # ==========================================================================================
 METHODS = {
     # ---- ImageJ / Fiji plugins ----
@@ -81,9 +83,13 @@ METHODS = {
 
 
 def _split(name):
-    """'pi2_separable@0.5' -> ('pi2_separable', 0.5); a plain name -> (name, None)."""
+    """'pi2_separable+clean-1@0.5' -> ('pi2_separable', 0.5, True, True);
+    a plain name -> (name, None, False, False)."""
     base, _, factor = name.partition("@")
-    return base, (float(factor) if factor else None)
+    minus = base.endswith("-1")
+    base = base.removesuffix("-1")
+    clean = base.endswith("+clean")
+    return base.removesuffix("+clean"), (float(factor) if factor else None), clean, minus
 
 
 def is_on(name):
@@ -93,14 +99,20 @@ def is_on(name):
 
 def label(name):
     """Name for figures and tables (methods switched off keep their code name)."""
-    base, factor = _split(name)
+    base, factor, clean, minus = _split(name)
     text = METHODS[base][0] if base in METHODS else base
+    text += " + cleanup" if clean else ""
+    text += " − 1" if minus else ""
     return f"{text}, scaled {factor:g}" if factor else text
 
 
 def function(name):
-    base, factor = _split(name)
+    base, factor, clean, minus = _split(name)
     fn = METHODS[base][1]
+    if clean:
+        fn = cleaned(fn)
+    if minus:
+        fn = minus_one(fn)
     return fn if factor is None else (lambda B: scaled(fn, B, factor))
 
 
@@ -139,27 +151,49 @@ def _timed(fn, *args, **kwargs):
     return out, time.perf_counter() - t0
 
 
+def cleaned(fn):
+    """The method followed by ImageJ's surface cleanup (cleanup.py) and the object mask.
+    Time = the method's own time (as for every method, without numpy <-> tool conversion)
+    + cleanup + mask."""
+    def run(B):
+        from cleanup import surface_cleanup
+        T, t = fn(B)
+        t0 = time.perf_counter()
+        T = surface_cleanup(T)
+        T = np.where(B, T, 0).astype(np.float32, copy=False)
+        return T, t + time.perf_counter() - t0
+    return run
+
+
+def minus_one(fn):
+    """The colleague's convention: thickness 1 voxel smaller (balls end at the voxel boundary)."""
+    def run(B):
+        T, t = fn(B)
+        t0 = time.perf_counter()
+        T = np.where(T > 0, T - 1, 0).astype(np.float32, copy=False)
+        return T, t + time.perf_counter() - t0
+    return run
+
+
 def scaled(fn, B, factor):
     """Dahl & Dahl's scaling trick around any method, without touching the method itself:
-    downscale the image by `factor` (< 1), compute LT there, scale the result back up.
-
-    1. downscale: linear interpolation of the object indicator, threshold 0.5 (keeps the object fraction);
-    2. LT of the small image with the method, divided by `factor` (thickness in original voxels);
-    3. background of the small LT takes the value of the nearest object voxel ("flow-over", as in
-       Dahl's code), so that upscaling does not blend the thickness with the zeros outside;
-    4. upscale with linear interpolation to the original size, keep the original object only.
-    The time includes the resampling. Structures thinner than ~1/factor voxels can get lost.
+    downscale the image by `factor` (1/factor must be an integer: 0.5, 0.25, ...), compute LT there,
+    scale the result back up (rescale.py: block majority down, mask-normalised trilinear up).
+    Time = resampling + the method's own time on the small image. Memory: the output array and
+    1/k^3 - size small arrays only. Structures thinner than ~1/factor voxels can get lost (value 0).
     """
-    from scipy.ndimage import distance_transform_edt, zoom
+    import rescale
+    k = round(1 / factor)
+    if abs(k * factor - 1) > 1e-9:
+        raise ValueError(f"scaling factor must be 1/integer, got {factor}")
     t0 = time.perf_counter()
-    small = zoom(B.astype(np.float32), factor, order=1) > 0.5
-    T, _ = fn(small)
-    T = np.asarray(T, np.float32) / factor
-    if small.any() and not small.all():
-        idx = distance_transform_edt(~small, return_distances=False, return_indices=True)
-        T = T[tuple(idx)]
-    T = zoom(T, [d / m for d, m in zip(B.shape, T.shape)], order=1)
-    return np.where(B, T, 0).astype(np.float32), time.perf_counter() - t0
+    small = rescale.downscale(B, k)
+    t_down = time.perf_counter() - t0
+    T, t_method = fn(small)
+    t0 = time.perf_counter()
+    out = np.empty(B.shape, np.float32)
+    rescale.upscale_into(np.asarray(T, np.float32) * k, small, B, k, out)
+    return out, t_down + t_method + time.perf_counter() - t0
 
 
 # --- Dahl & Dahl, localthickness (radius) -----------------------------------
