@@ -62,6 +62,9 @@ bench/
   verify_cleanup.py  checks cleanup.py against Fiji's own cleanup class, voxel by voxel
   rescale.py         downscale / upscale used by the "@factor" method variants
   pi2_blocks.py      pi2 block-wise (out-of-core) and our block-wise pi2 + cleanup
+  pi2_timing.py      where pi2's time goes (computation, disk, overhead), block-wise and in memory
+  cleanup_compare.py another implementation of the cleanup vs ours and Fiji: equality, time, memory
+  thin_sweep.py      LT of plates, rods and spheres 1..20 voxels thick: error vs thickness
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
 tools/               Fiji (not in the repository)
@@ -178,6 +181,23 @@ of pi2 and of the cleanup, peak RAM of the whole process tree (own memory, and w
 temporary files pi2 maps from disk), peak size of the temporary files (about 7.5× the input in 32-bit
 voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (made by
 `run.py speed --data <slices> --name sandstone`); results: `bench/out/pi2_blocks/` (`--out` to change).
+
+## Other checks
+
+```bash
+.venv/bin/python bench/pi2_timing.py --memory 500 667 --blocks 500 1000 --budget-mb 4000
+.venv/bin/python bench/cleanup_compare.py --ij --sizes 500 667 1000
+.venv/bin/python bench/thin_sweep.py
+```
+
+- `pi2_timing.py`: pi2's own timing (`savetiming`) split into computation, disk I/O and overhead, for
+  the separable algorithm block-wise and in memory. Output: `bench/out/pi2_timing/timing.csv`.
+- `cleanup_compare.py`: compares the colleague's numba cleanup (not in the repository, expected in
+  `implementations/colleague_lt/src/cleanup/_local_thickness.py`) with `cleanup.py` and, with `--ij`,
+  with Fiji's own class: on synthetic shapes and, with `--sizes`, on prepared volumes, where it also
+  times both and measures their extra memory. Output: `bench/out/cleanup_compare/`.
+- `thin_sweep.py`: plates (along an axis and tilted), rods and spheres 1..20 voxels thick; the mean
+  local thickness against the true one, without `-1`. Output: `bench/out/thin_sweep/results.csv`.
 
 ## Adding or switching off a method
 
