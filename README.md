@@ -68,6 +68,7 @@ bench/
   correction_fit.py  can a smooth f(LT) replace "-1"? fitted and checked on random shapes
   plot_thin.py       figure: LT error vs thickness by kind of shape (thin_sweep + correction_fit)
   one_voxel_check.py "-1" only where the structure is 1 voxel thick (found by the neighbours)
+  plot_minus_one.py  figure (Russian labels): error with and without "-1", by thickness and on exact shapes
   plot_pipeline.py   figure: ImageJ pipeline vs pi2 + cleanup, slab-wise cleanup (a scheme, no data)
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
