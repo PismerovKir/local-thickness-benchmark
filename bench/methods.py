@@ -286,7 +286,12 @@ def pi2_tmap(B, save_memory=False, round_dist=False):
     geom.from_numpy(np.ascontiguousarray(B, dtype=np.uint32))
     tmap = _pi.newimage(ImageDataType.FLOAT32)
     _, t = _timed(_pi.tmap, geom, tmap, 0, round_dist, save_memory)
-    return tmap.to_numpy().astype(np.float32, copy=False), t
+    del geom                                            # frees pi2's copy of the input
+    T = tmap.to_numpy()                                 # Fortran order (pi2's x axis first)
+    del tmap
+    # C order here, outside the timing like from_numpy above: otherwise +clean and -1 pay for
+    # a transposing copy (12-20 s at 1000^3) and the mask for mismatched memory orders
+    return np.ascontiguousarray(T, dtype=np.float32), t
 
 
 # --- colleague's implementation (supervisor's colleague, 2026-10-16) -------------------
