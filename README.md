@@ -65,6 +65,10 @@ bench/
   pi2_timing.py      where pi2's time goes (computation, disk, overhead), block-wise and in memory
   cleanup_compare.py another implementation of the cleanup vs ours and Fiji: equality, time, memory
   thin_sweep.py      LT of plates, rods and spheres 1..20 voxels thick: error vs thickness
+  correction_fit.py  can a smooth f(LT) replace "-1"? fitted and checked on random shapes
+  plot_thin.py       figure: LT error vs thickness by kind of shape (thin_sweep + correction_fit)
+  one_voxel_check.py "-1" only where the structure is 1 voxel thick (found by the neighbours)
+  plot_pipeline.py   figure: ImageJ pipeline vs pi2 + cleanup, slab-wise cleanup (a scheme, no data)
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
 tools/               Fiji (not in the repository)
@@ -188,6 +192,9 @@ voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (
 .venv/bin/python bench/pi2_timing.py --memory 500 667 --blocks 500 1000 --budget-mb 4000
 .venv/bin/python bench/cleanup_compare.py --ij --sizes 500 667 1000
 .venv/bin/python bench/thin_sweep.py
+.venv/bin/python bench/correction_fit.py
+.venv/bin/python bench/plot_thin.py --thin bench/out/thin_sweep/results.csv \
+    --random bench/out/correction_fit --out bench/out/figures
 ```
 
 - `pi2_timing.py`: pi2's own timing (`savetiming`) split into computation, disk I/O and overhead, for
@@ -198,6 +205,14 @@ voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (
   times both and measures their extra memory. Output: `bench/out/cleanup_compare/`.
 - `thin_sweep.py`: plates (along an axis and tilted), rods and spheres 1..20 voxels thick; the mean
   local thickness against the true one, without `-1`. Output: `bench/out/thin_sweep/results.csv`.
+- `correction_fit.py`: random plates, rods and spheres (thickness 1..20, random orientation and
+  sub-voxel position); fits a smooth correction f(LT) and compares it with no correction, `-1` and a
+  constant shift on a second random set, on the thin_sweep shapes and on the analytic suite. Also
+  reports the error by kind of shape. Output: `bench/out/correction_fit/`.
+- `plot_thin.py`: the figure from the two above (error against thickness, aligned and random).
+- `one_voxel_check.py --sandstone 500 1000`: `-1` applied only to voxels with background on both
+  sides along x, y or z (and LT = 2), compared with no correction and `-1` everywhere on the same
+  shapes; on sandstone volumes, the share of voxels it changes. Output: `bench/out/one_voxel_check/`.
 
 ## Adding or switching off a method
 
