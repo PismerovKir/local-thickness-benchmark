@@ -15,7 +15,8 @@ Examples:
     .venv/bin/python bench/content.py --ij
     .venv/bin/python bench/content.py --only pi2_separable pi2_hildebrand
     .venv/bin/python bench/content.py --plot-only
-Output: bench/out/content/  results.csv, content_time.png, content_memory.png
+Output: bench/out/content/ (or --out)  results.csv, content_time.png, content_memory.png;
+the volumes stay in bench/out/content/volumes
 """
 import argparse
 import csv
@@ -29,6 +30,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.path.join(HERE, "out", "content")
+VOLS = os.path.join(OUT, "volumes")             # the volumes are made once and shared by every --out
 
 # exact and fast enough on 256^3 objects up to d = 64; brute force / conventional ones would take hours
 DEFAULT = ["fiji_localthickness", "colleague_lt", "pi2_separable", "pi2_hildebrand", "ormir_noskel",
@@ -63,7 +65,7 @@ def lattice(n, d, fraction, box):
 
 def volumes():
     """Write every volume once (and a small warm-up volume); return {(series, value): (path, n)}."""
-    vdir = os.path.join(OUT, "volumes")
+    vdir = VOLS
     os.makedirs(vdir, exist_ok=True)
     warm = os.path.join(vdir, "warm.npy")
     if not os.path.exists(warm):
@@ -169,6 +171,7 @@ def plot():
 
 
 def main():
+    global OUT
     from procguard import available_ram_gb
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ij", action="store_true", help="also ImageJ/Fiji plugins")
@@ -178,7 +181,10 @@ def main():
     p.add_argument("--timeout", type=float, default=900, help="kill a single run after this (s)")
     p.add_argument("--mem-limit-gb", type=float, default=round(0.85 * available_ram_gb(), 1))
     p.add_argument("--plot-only", action="store_true")
+    p.add_argument("--out", default=OUT, help="output folder (default bench/out/content)")
     a = p.parse_args()
+    OUT = os.path.abspath(a.out)
+    os.makedirs(OUT, exist_ok=True)
     if not a.plot_only:
         run(a)
     plot()

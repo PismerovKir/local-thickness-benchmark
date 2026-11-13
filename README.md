@@ -21,7 +21,6 @@ a radius are multiplied by 2.
 | Name in code | Implementation | Language | Algorithm | License | Cite (`references.bib`) |
 |---|---|---|---|---|---|
 | `fiji_localthickness` | [Local Thickness](https://github.com/fiji/LocalThickness) plugin 5.0.0 in Fiji | Java | distance map → distance ridge → ball painting → surface cleanup → mask | GPL-3.0+ | `dougherty2007`, `schindelin2012fiji` |
-| `colleague_lt` | colleague's implementation of the same pipeline (not public) | Python + compiled C++ | as above; result is 1 voxel smaller than ImageJ | none | — |
 | `pi2_separable` | [pi2](https://github.com/arttumiettinen/pi2) `tmap` (commit cb69f0a) | C++ | separable local thickness | GPL-3.0 | `miettinen2025separable` |
 | `pi2_hildebrand` | pi2 `tmap`, `save memory` mode | C++ | Hildebrand–Rüegsegger | GPL-3.0 | `miettinen2025separable`, `hildebrand1997` |
 | `ormir_noskel` | [ORMIR_XCT](https://github.com/ORMIR-XCT/ORMIR-XCT) 1.1.0, without skeleton | Python (numba) | Hildebrand sphere fitting | GPL-3.0 | `kuczynski2024ormir` |
@@ -35,7 +34,9 @@ a radius are multiplied by 2.
 Switched off by default (their lines are commented out in `bench/methods.py`, each with the reason):
 ImageJ without the final mask (identical inside the object), BoneJ Thickness (calls the same plugin),
 Fast Thickmap ImageJ plugin (same algorithm and author as pi2, slower and needs more memory), the
-colleague's code with `solid_faces=True`, ORMIR_XCT with skeleton (leaves ~13 % of object voxels at 0),
+colleague's implementation of the ImageJ pipeline (`colleague_lt`, not public; values 1 voxel smaller
+than ImageJ, i.e. equal to `pi2_separable+clean-1`; left out of the comparison since 12.11.2026) and
+its `solid_faces=True` setting, ORMIR_XCT with skeleton (leaves ~13 % of object voxels at 0),
 Dahl scaled (Dahl fast on a downscaled image; scaling can wrap any method).
 
 Considered but not benchmarked: qim3d (wraps localthickness), ITKThickness3D (thickness only on the
@@ -115,8 +116,9 @@ cd implementations/nguyen_bruteforce
 g++ -O3 -march=native -fopenmp -std=c++11 cli/lt_cli.cpp -o cli/lt_cli
 ```
 
-**5. Colleague's code** (optional, not public). Put the folder that contains the `lt/` package into
-`implementations/colleague_lt/src/lt/`. Without it, comment out `colleague_lt` in `bench/methods.py`.
+**5. Colleague's code** (optional, not public, switched off). To run it, put the folder that contains
+the `lt/` package into `implementations/colleague_lt/src/lt/` and uncomment `colleague_lt` in
+`bench/methods.py`.
 
 All these paths are set in one block in `bench/methods.py`; change them there if the tools live
 elsewhere. A method whose tool is missing shows up as `FAIL` in `smoke.py`.

@@ -9,7 +9,7 @@ voxels farther than --margin from its faces (the image border cuts them).
 
 Examples:
     .venv/bin/python bench/thin_sweep.py
-    .venv/bin/python bench/thin_sweep.py --max-d 10 --methods pi2_separable+clean colleague_lt
+    .venv/bin/python bench/thin_sweep.py --max-d 10 --methods pi2_separable+clean pi2_separable+clean-1
 Output: bench/out/thin_sweep/results.csv (or --out): per shape, d and method the mean, median,
 10th and 90th percentile of the local thickness and the mean error (mean - d).
 """
@@ -47,7 +47,7 @@ def main():
     p.add_argument("--n", type=int, default=64, help="volume side")
     p.add_argument("--max-d", type=int, default=20)
     p.add_argument("--margin", type=int, default=16, help="voxels left out near the image faces")
-    p.add_argument("--methods", nargs="+", default=["pi2_separable", "pi2_separable+clean", "colleague_lt"])
+    p.add_argument("--methods", nargs="+", default=["pi2_separable", "pi2_separable+clean", "pi2_separable+clean-1"])
     p.add_argument("--out", default=OUT, help="output folder (default bench/out/thin_sweep)")
     a = p.parse_args()
 

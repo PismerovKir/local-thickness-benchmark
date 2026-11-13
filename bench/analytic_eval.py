@@ -30,7 +30,7 @@ Every (method, shape) runs in its own process under a memory watchdog
 Examples:
     .venv/bin/python bench/analytic_eval.py --ij                    # everything, n = 64
     .venv/bin/python bench/analytic_eval.py --skip dahl_conventional
-    .venv/bin/python bench/analytic_eval.py --n 96 --only pi2_separable colleague_lt
+    .venv/bin/python bench/analytic_eval.py --n 96 --only pi2_separable pi2_hildebrand
     .venv/bin/python bench/analytic_eval.py --ij --noise 0.3          # rough surfaces
 Output: bench/out/analytic_n<N>[_noise<p>]/  metrics.csv, boundary.csv, runs.csv, results_<shape>.npz
 Figures: .venv/bin/python bench/analytic_plots.py

@@ -47,7 +47,9 @@ METHODS = {
 
     # ---- colleague's code ----
 
-    "colleague_lt": ("lt (colleague)", lambda B: colleague_lt(B)),
+    # not public and not claimed in the paper: left out of the comparison (supervisor, 12.11.2026);
+    # same pipeline as ImageJ, values 1 voxel smaller (= pi2_separable+clean-1)
+    # "colleague_lt": ("lt (colleague)", lambda B: colleague_lt(B)),
 
     # the other image-border setting
     # "colleague_lt_solid": ("lt (colleague), solid_faces", lambda B: colleague_lt(B, solid_faces=True)),
