@@ -58,6 +58,31 @@ def _clean(T, surface):
                     T[z, y, x] = total / count
 
 
+@njit(parallel=True, cache=True)
+def _minus_one_thin(T, lt_max):
+    nz, ny, nx = T.shape
+    for z in prange(nz):
+        for y in range(ny):
+            for x in range(nx):
+                v = T[z, y, x]
+                if v <= 0 or v > lt_max:
+                    continue
+                # background (0) on both sides along an axis; beyond the image the object continues.
+                # Values only change from >= 2 to >= 1, never to 0, so reading neighbours in place is safe
+                if ((0 < z < nz - 1 and T[z - 1, y, x] == 0 and T[z + 1, y, x] == 0)
+                        or (0 < y < ny - 1 and T[z, y - 1, x] == 0 and T[z, y + 1, x] == 0)
+                        or (0 < x < nx - 1 and T[z, y, x - 1] == 0 and T[z, y, x + 1] == 0)):
+                    T[z, y, x] = v - 1
+
+
+def minus_one_thin(T, lt_max=2.001):
+    """"-1" only where the structure is 1 voxel thick: an object voxel (T > 0) with LT <= lt_max
+    and background (T == 0) on both sides along x, y or z. In place, one pass, no extra memory.
+    T: masked float32 thickness map (z-y-x) where the background is 0."""
+    _minus_one_thin(T, lt_max)
+    return T
+
+
 def surface_cleanup(T):
     """Apply Fiji's cleanup to an unmasked float32 thickness map (z-y-x), in place."""
     T = np.ascontiguousarray(T, dtype=np.float32)

@@ -71,6 +71,8 @@ bench/
   one_voxel_check.py "-1" only where the structure is 1 voxel thick (found by the neighbours)
   plot_minus_one.py  figure (Russian labels): error with and without "-1", by thickness and on exact shapes
   noise_compare.py   boundary noise: deviation from the noisy shape's exact LT and change caused by noise
+  minus_one_thin.py  "-1" only where 1 voxel thick: layer cakes and rod forests, speed on the sandstone
+  plot_minus_one_thin.py  figure (Russian labels): the three variants on cakes and forests
   plot_pipeline.py   figure: ImageJ pipeline vs pi2 + cleanup, slab-wise cleanup (a scheme, no data)
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
@@ -217,6 +219,10 @@ voxels) and the number of jobs. Default volumes: `bench/out/volumes_sandstone` (
 - `one_voxel_check.py --sandstone 500 1000`: `-1` applied only to voxels with background on both
   sides along x, y or z (and LT = 2), compared with no correction and `-1` everywhere on the same
   shapes; on sandstone volumes, the share of voxels it changes. Output: `bench/out/one_voxel_check/`.
+- `minus_one_thin.py --cake --speed 500 667 1000 --out <folder>`: `cleanup.minus_one_thin` (`-1` only on
+  voxels with background on both sides along an axis and LT = 2; in place, no extra memory) against no
+  correction and `-1` everywhere on structures with many thin places (stacks of plates, forests of
+  parallel rods, 1..12 voxels thick, aligned and tilted), plus its time and memory on sandstone volumes.
 - `noise_compare.py --out <folder>`: with boundary noise the clean shape's LT is not the answer for
   the noisy shape, so instead of an error it reports, per implementation, the deviation from the exact
   LT of the noisy shape (pi2 without cleanup) and how much the noise changes the result, on surface and
