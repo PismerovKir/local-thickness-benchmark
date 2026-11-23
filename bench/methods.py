@@ -60,6 +60,10 @@ METHODS = {
 
     "pi2_hildebrand": ("pi2, Hildebrand", lambda B: pi2_tmap(B, save_memory=True)),
 
+    # our solution in memory: input check -> pi2 separable -> cleanup + mask -> 1-voxel correction
+    # (out-of-core: pi2_blocks.py --cleanup --thin)
+    "ours": ("pi2 + cleanup + 1-voxel correction (ours)", lambda B: ours(B)),
+
     # with skeleton (library default): ~13% of object voxels left at 0
     # "ormir": ("ORMIR_XCT (skeleton)", lambda B: ormir(B)),
 
@@ -177,6 +181,28 @@ def cleaned(fn):
         T, t_clean = _timed(clean_and_mask, T)
         return T, t + t_clean
     return run
+
+
+def ours(B):
+    """Our solution in memory. The input is checked first (cleanup.check_input): an empty image gives
+    zeros without calling pi2, a full one (no background, thickness undefined) raises ValueError instead
+    of letting pi2 run out of memory. Then pi2's separable algorithm, ImageJ's surface cleanup and the
+    object mask (as in "+clean"), and the correction for structures 1 voxel thick (cleanup.minus_one_thin).
+    Time = the check + pi2's own time + cleanup, mask and correction."""
+    from cleanup import check_input, minus_one_thin, surface_cleanup
+    kind, t_check = _timed(check_input, B)
+    if kind == "empty":
+        return np.zeros(B.shape, np.float32), t_check
+    if kind == "full":
+        raise ValueError("no background voxel: local thickness is undefined (the object fills the image)")
+    T, t = pi2_tmap(B)
+
+    def post(T):
+        T = surface_cleanup(T)
+        np.multiply(T, B, out=T)                    # in place: no full-size copy
+        return minus_one_thin(T)
+    T, t_post = _timed(post, T)
+    return T, t_check + t + t_post
 
 
 def minus_one(fn):

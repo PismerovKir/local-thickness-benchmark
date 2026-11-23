@@ -17,13 +17,13 @@ import matplotlib.pyplot as plt
 
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 VARIANTS = {"none": ("без поправки", "#2a78d6"), "minus1": ("−1 везде", "#eb6834"),
-            "thin": ("−1 по соседям", "#1baf7a")}
+            "thin": ("коррекция 1-воксельных структур", "#1baf7a")}
 KINDS = {"plates_thin_aligned": "тонкие пластины 1–3,\nпо сетке",
          "plates_thin_tilted": "тонкие пластины 1–3,\nнаклонные",
          "plates_mixed_aligned": "пластины 1–12,\nпо сетке",
          "plates_mixed_tilted": "пластины 1–12,\nнаклонные",
-         "rods_thin_tilted": "тонкие стержни 1–3",
-         "rods_mixed_tilted": "стержни 1–12"}
+         "rods_thin_tilted": "тонкие стержни 1–3,\nнаклонные",
+         "rods_mixed_tilted": "стержни 1–12,\nнаклонные"}
 
 
 def main():

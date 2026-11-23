@@ -23,6 +23,7 @@ a radius are multiplied by 2.
 | `fiji_localthickness` | [Local Thickness](https://github.com/fiji/LocalThickness) plugin 5.0.0 in Fiji | Java | distance map → distance ridge → ball painting → surface cleanup → mask | GPL-3.0+ | `dougherty2007`, `schindelin2012fiji` |
 | `pi2_separable` | [pi2](https://github.com/arttumiettinen/pi2) `tmap` (commit cb69f0a) | C++ | separable local thickness | GPL-3.0 | `miettinen2025separable` |
 | `pi2_hildebrand` | pi2 `tmap`, `save memory` mode | C++ | Hildebrand–Rüegsegger | GPL-3.0 | `miettinen2025separable`, `hildebrand1997` |
+| `ours` | our solution: input check (empty → zeros, no background → error, pi2 not called), `pi2_separable`, ImageJ's surface cleanup and mask, correction for structures 1 voxel thick (`cleanup.minus_one_thin`) | Python + C++ | separable + cleanup | — | — |
 | `ormir_noskel` | [ORMIR_XCT](https://github.com/ORMIR-XCT/ORMIR-XCT) 1.1.0, without skeleton | Python (numba) | Hildebrand sphere fitting | GPL-3.0 | `kuczynski2024ormir` |
 | `nguyen_bruteforce` | [reference implementation](https://doi.org/10.6084/m9.figshare.17209319) of Nguyen et al. | C++ (OpenMP) | brute force; a point is in a ball if `dist² ≤ (r + 0.5)²` | MIT | `nguyen2022reference` |
 | `porespy_bf`, `porespy_imj` | [PoreSpy](https://github.com/PMEAL/porespy) 3.1.1 `local_thickness` | Python | brute force / ImageJ-like | MIT | `gostick2019porespy` |
@@ -73,6 +74,8 @@ bench/
   noise_compare.py   boundary noise: deviation from the noisy shape's exact LT and change caused by noise
   minus_one_thin.py  "-1" only where 1 voxel thick: layer cakes and rod forests, speed on the sandstone
   plot_minus_one_thin.py  figure (Russian labels): the three variants on cakes and forests
+  verify_solution.py our solution: slab-wise cleanup + 1-voxel correction equal to in memory, edge cases
+  plot_algorithms.py figures for Section 2 of the paper (Russian labels, 2D examples) and the solution scheme
   plot_pipeline.py   figure: ImageJ pipeline vs pi2 + cleanup, slab-wise cleanup (a scheme, no data)
 data/                your volumes as folders of slices (not in the repository)
 implementations/     third-party code that is not installed with pip (not in the repository)
@@ -176,13 +179,15 @@ took longer than 2 minutes or when the predicted memory exceeds the limit. Resul
 
 pi2 can process an image block by block, keeping intermediate images on disk (`distribute('LOCAL')`,
 separable algorithm only). `bench/pi2_blocks.py` measures this on prepared volumes, and with
-`--cleanup --minus-one` runs our out-of-core pipeline: pi2 block-wise, then the surface cleanup slab
-by slab on the result file (`cleanup.surface_cleanup_file`, identical to the in-memory cleanup), then
-`-1`. The result equals `pi2_separable+clean-1`.
+`--cleanup --thin` runs our out-of-core solution: the input check while the input is written to disk
+(an empty image gives status `empty`, a full one `no_background`; pi2 is not called), pi2 block-wise,
+then the surface cleanup and the correction for structures 1 voxel thick slab by slab on the result
+file (`cleanup.surface_cleanup_file`). The result equals the in-memory `ours`
+(`bench/verify_solution.py`). `--cleanup --minus-one` gives the colleague's `-1` everywhere instead.
 
 ```bash
 .venv/bin/python bench/pi2_blocks.py --sizes 500 1000 --budgets-mb 4000          # pi2 alone
-.venv/bin/python bench/pi2_blocks.py --cleanup --minus-one --budgets-mb 4000 8000   # our pipeline
+.venv/bin/python bench/pi2_blocks.py --cleanup --thin --budgets-mb 4000 8000        # our solution
 ```
 
 `--budgets-mb` is pi2's memory budget: pi2 picks the block size so that its estimate of one job's

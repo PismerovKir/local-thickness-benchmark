@@ -11,13 +11,16 @@ maps from disk; the system can drop those) - peak disk space of the temporary fi
 of jobs pi2 submitted. Each run is a separate process.
 
 With --cleanup it is our out-of-core solution: pi2 block-wise, then ImageJ's surface cleanup slab by
-slab on the result file (cleanup.surface_cleanup_file), optionally with the colleague's -1
-(--minus-one). The cleanup time is reported separately.
+slab on the result file (cleanup.surface_cleanup_file), optionally with the correction for structures
+1 voxel thick (--thin) or the colleague's -1 everywhere (--minus-one). The cleanup time (with the
+correction) is reported separately. The input is checked while it is written to disk: an empty image
+gives status "empty" (zero result, pi2 not called), a full one "no_background" (thickness undefined;
+pi2 would run out of memory).
 
 Examples:
     .venv/bin/python bench/pi2_blocks.py                                   # sandstone 500, 667, 1000
     .venv/bin/python bench/pi2_blocks.py --sizes 500 --budgets-mb 1000 4000
-    .venv/bin/python bench/pi2_blocks.py --cleanup --minus-one --budgets-mb 4000
+    .venv/bin/python bench/pi2_blocks.py --cleanup --thin --budgets-mb 4000           # our solution
 Output: bench/out/pi2_blocks/results.csv (results_cleanup.csv with --cleanup), or --out; temporary
 files go to <out>/work and are removed after each run.
 """
@@ -63,7 +66,7 @@ def group_memory_gb(pgid):
     return private / 2**20, total / 2**20
 
 
-def worker(volume, budget_mb, work, cleanup=False, minus=False):
+def worker(volume, budget_mb, work, cleanup=False, minus=False, thin=False):
     """In its own process: write the input .raw, run distributed tmap, print RESULT."""
     import numpy as np
     peak = [0.0, 0.0]
@@ -84,9 +87,21 @@ def worker(volume, budget_mb, work, cleanup=False, minus=False):
         shape, _, dtype = read_header(src)
         n = shape[0]
         raw = os.path.join(work, f"input_{n}x{n}x{n}.raw")
+        has_object, has_background = False, False      # cleanup.check_input, slab by slab
         with open(raw, "wb") as dst:                    # tmap needs uint32 (it is reused for the distance map)
             for z in range(0, n, 64):
-                np.fromfile(src, dtype, min(64, n - z) * n * n).astype(np.uint32).tofile(dst)
+                part = np.fromfile(src, dtype, min(64, n - z) * n * n)
+                has_object = has_object or bool(part.any())
+                has_background = has_background or not part.all()
+                part.astype(np.uint32).tofile(dst)
+    if not (has_object and has_background):           # pi2 must not get these (see cleanup.check_input)
+        if not has_object:                              # the answer is all zeros
+            with open(os.path.join(work, f"result_{n}x{n}x{n}.raw"), "wb") as dst:
+                for z in range(0, n, 64):
+                    np.zeros(min(64, n - z) * n * n, np.float32).tofile(dst)
+        done.set()
+        print("RESULT " + json.dumps({"skipped": "empty" if not has_object else "no_background"}), flush=True)
+        return
     pi = Pi2(methods.PI2_DIR)
     pi.distribute(Distributor.LOCAL)
     pi.maxmemory(budget_mb)
@@ -102,7 +117,7 @@ def worker(volume, budget_mb, work, cleanup=False, minus=False):
         from cleanup import surface_cleanup_file
         result = glob.glob(os.path.join(work, "result*.raw"))[0]
         t0 = time.perf_counter()
-        surface_cleanup_file(result, (n, n, n), minus_one=minus)
+        surface_cleanup_file(result, (n, n, n), minus_one=minus, thin=thin)
         res["t_cleanup_s"] = round(time.perf_counter() - t0, 2)
     done.set()
     res["peak_private_gb"], res["peak_ram_gb"] = round(peak[0], 2), round(peak[1], 2)
@@ -144,6 +159,7 @@ def run_one(volume, budget_mb, a):
     threading.Thread(target=sample_disk, daemon=True).start()
     cmd = [sys.executable, os.path.abspath(__file__), "--worker", volume, str(budget_mb), work]
     cmd += (["--cleanup"] if a.cleanup else []) + (["--minus-one"] if a.minus_one else [])
+    cmd += ["--thin"] if a.thin else []
     status, rc, peak, wall = run_guarded(cmd, a.timeout, a.mem_limit_gb, on_line)
     done.set()
     raw = glob.glob(os.path.join(work, "input_*.raw"))
@@ -154,6 +170,7 @@ def run_one(volume, budget_mb, a):
         for l in state["tail"]:
             print("      " + l, flush=True)
     res = state["result"] or {}
+    status = res.get("skipped", status)                # "empty" / "no_background": pi2 was not called
     return dict(status=status, t_tmap_s=res.get("t_tmap_s", ""), t_cleanup_s=res.get("t_cleanup_s", ""),
                 jobs=state["jobs"], peak_private_gb=res.get("peak_private_gb", ""),
                 peak_ram_gb=res.get("peak_ram_gb", round(peak, 2)), peak_disk_gb=round(state["disk"], 2),
@@ -169,13 +186,15 @@ def main():
                    help="pi2 maxmemory values (MB) to try")
     p.add_argument("--cleanup", action="store_true", help="surface cleanup slab by slab after pi2 (our solution)")
     p.add_argument("--minus-one", action="store_true", help="with --cleanup: the colleague's -1 convention")
+    p.add_argument("--thin", action="store_true",
+                   help="with --cleanup: the correction for structures 1 voxel thick (our solution)")
     p.add_argument("--out", default=OUT, help="output folder (default bench/out/pi2_blocks)")
     p.add_argument("--timeout", type=float, default=3600)
     p.add_argument("--mem-limit-gb", type=float, default=round(0.85 * available_ram_gb(), 1))
     p.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
     a = p.parse_args()
     if a.worker:
-        worker(a.worker[0], float(a.worker[1]), a.worker[2], a.cleanup, a.minus_one)
+        worker(a.worker[0], float(a.worker[1]), a.worker[2], a.cleanup, a.minus_one, a.thin)
         sys.stdout.flush()
         os._exit(0)
 
