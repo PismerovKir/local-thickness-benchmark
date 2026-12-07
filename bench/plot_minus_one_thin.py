@@ -59,7 +59,7 @@ def main():
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     os.makedirs(a.out, exist_ok=True)
     for ext in ("png", "pdf"):
-        fig.savefig(os.path.join(a.out, f"minus_one_thin.{ext}"), dpi=200)
+        fig.savefig(os.path.join(a.out, f"minus_one_thin.{ext}"), dpi=360 if ext == "png" else 200)
     print("saved", os.path.join(a.out, "minus_one_thin.png"))
 
 

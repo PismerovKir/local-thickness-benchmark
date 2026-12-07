@@ -63,8 +63,8 @@ def main():
             Rn, Rc = lt(f"analytic_n64_noise{a.noise:g}", s, REF), clean_map(s, REF)
             if any(x is None for x in (Tn, Tc, Rn, Rc)):
                 continue
-            reg = regions(Bn, 64, info.get("true_diameter", info.get("true_max", 0)))
-            regc = regions(Bc, 64, info.get("true_diameter", info.get("true_max", 0)))
+            reg = regions(Bn, 64, info.get("true_diameter", info.get("true_max", 0)), s)
+            regc = regions(Bc, 64, info.get("true_diameter", info.get("true_max", 0)), s)
             both = Bn & Bc
             for part in ("surface", "interior"):
                 sel, selc = reg[part] & both, regc[part]

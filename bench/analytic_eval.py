@@ -52,15 +52,23 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def regions(B, n, diam):
+def regions(B, n, diam, shape=None):
     from scipy.ndimage import binary_erosion, distance_transform_edt
     D = distance_transform_edt(np.pad(B, 1))[1:-1, 1:-1, 1:-1]
     surface = B & ~binary_erosion(np.pad(B, 1), structure=np.ones((3, 3, 3)))[1:-1, 1:-1, 1:-1]
+    interior = B & (D > 2.5)
+    if shape in ("cylinder_x", "cylinder_45"):
+        # These cylinders continue outside the field of view. Evaluate only where
+        # the entire 2.5-voxel neighbourhood lies inside the recorded volume.
+        observed = np.zeros_like(B)
+        observed[3:-3, 3:-3, 3:-3] = True
+        interior &= observed
+        surface &= observed
     m = int(np.ceil(diam))
     inner = np.zeros_like(B)
     if n - 2 * m > 0:
         inner[m:n - m, m:n - m, m:n - m] = True
-    return {"all": B, "interior": B & (D > 2.5), "surface": surface, "inner": B & inner}
+    return {"all": B, "interior": interior, "surface": surface, "inner": B & inner}
 
 
 def stats(e, mask, T):
@@ -192,7 +200,7 @@ def main():
     for sname, (B, T_true, info) in suite.items():
         diam = info.get("true_diameter", info.get("true_max"))
         B_eval = B & info.get("clean", B)        # with noise: voxels of both the clean and the noisy shape
-        reg = {k: v & B_eval for k, v in regions(B, a.n, diam).items()}
+        reg = {k: v & B_eval for k, v in regions(B, a.n, diam, sname).items()}
         results = {"analytic": T_true.astype(np.float32), "B": B_eval}
         for m in names:
             r = runs.get((m, sname))

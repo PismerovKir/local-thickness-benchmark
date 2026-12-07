@@ -106,7 +106,7 @@ def analytic_suite(lt):
             if name in ("empty", "full"):
                 continue
             L = lt(B)
-            reg = regions(B, 64, info.get("true_diameter", info.get("true_max", 0)))
+            reg = regions(B, 64, info.get("true_diameter", info.get("true_max", 0)), name)
             ok = B & info.get("clean", B)
             row = dict(shape=name, noise=noise)
             for part in ("all", "surface"):

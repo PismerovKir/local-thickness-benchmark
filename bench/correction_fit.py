@@ -184,7 +184,7 @@ def analytic_suite(V, lt):
             clean = info.get("clean", B)
             ok = B & clean                                  # with noise: voxels of both shapes
             diam = info.get("true_diameter", info.get("true_max", 0))
-            reg = regions(B, 64, diam)
+            reg = regions(B, 64, diam, name)
             row = dict(shape=name, noise=noise)
             for part in ("all", "interior", "surface"):
                 sel = reg[part] & ok

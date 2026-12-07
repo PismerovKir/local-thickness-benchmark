@@ -60,8 +60,8 @@ def distance_ridge(D):
     return R
 
 
-def paint(D, centres):
-    """Each centre c paints 2 D(c) over |x - c| < D(c); every pixel keeps the largest value."""
+def paint(D, centres, *, include_boundary=False):
+    """Paint open grid discs for Eq. (2), or closed discs for ImageJ."""
     H, W = D.shape
     T = np.zeros_like(D)
     yy, xx = np.mgrid[0:H, 0:W]
@@ -69,7 +69,9 @@ def paint(D, centres):
         r = D[y, x]
         k = int(np.ceil(r))
         y0, y1, x0, x1 = max(y - k, 0), min(y + k + 1, H), max(x - k, 0), min(x + k + 1, W)
-        inside = (yy[y0:y1, x0:x1] - y) ** 2 + (xx[y0:y1, x0:x1] - x) ** 2 < r * r
+        distance_sq = (yy[y0:y1, x0:x1] - y) ** 2 + (xx[y0:y1, x0:x1] - x) ** 2
+        radius_sq = round(r * r)
+        inside = distance_sq <= radius_sq if include_boundary else distance_sq < radius_sq
         T[y0:y1, x0:x1] = np.where(inside, np.maximum(T[y0:y1, x0:x1], 2 * r), T[y0:y1, x0:x1])
     return T
 
@@ -117,8 +119,8 @@ def fig_hr_pipeline(out):
     B = test_object()
     D = ndi.distance_transform_edt(B)
     R = distance_ridge(D)
-    T = paint(D, R)
-    C, surf = cleanup2d(T, B)
+    T = paint(D, R, include_boundary=True)
+    C, surf = cleanup2d(T, T > 0)
     vmax = T.max()
     lt_cmap = plt.get_cmap("viridis").copy(); lt_cmap.set_bad("white")
     mask = lambda a: np.ma.masked_where(~B, a)
@@ -328,7 +330,7 @@ def fig_solution(out):
 
 def save(fig, out, name):
     for ext in ("png", "pdf"):
-        fig.savefig(os.path.join(out, f"{name}.{ext}"), dpi=220)
+        fig.savefig(os.path.join(out, f"{name}.{ext}"), dpi=520 if ext == "png" else 220)
     plt.close(fig)
 
 
